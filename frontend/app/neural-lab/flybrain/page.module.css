@@ -35,3 +35,19 @@
   .back { font-size: 13px; }
   .frame { height: 70dvh; min-height: 460px; }
 }
+
+.warning {
+  min-height: 320px; display: grid; align-content: center; justify-items: start;
+  gap: 16px; padding: clamp(20px, 5vw, 64px); border-top: 1px solid #35443a;
+}
+.warningLabel { color: #f0c978; font-size: 13px; font-weight: 650; }
+.warning h2, .warning p { margin: 0; }
+.warning p { max-width: 65ch; line-height: 1.65; }
+.warningActions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.secondaryButton {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 10px 14px; border: 1px solid #718478; border-radius: 8px;
+  background: transparent; color: #e4eee6; font: inherit; text-decoration: none; cursor: pointer;
+}
+button.primary { border: 0; font: inherit; font-weight: 650; cursor: pointer; }
+.lab button:focus-visible { outline: 2px solid #c5ef8b; outline-offset: 4px; }
