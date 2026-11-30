@@ -658,6 +658,7 @@ export default function FlyGPTApp({
         <div className={styles.sidebarBottom}>
           <nav className={styles.sidebarTools} aria-label="채팅 도구">
             <button type="button" onClick={openBrain}><Icon name="brain" size={18} /> 신경 지도</button>
+            <button type="button" onClick={() => window.open("/neural-lab/flybrain", "_blank", "noopener,noreferrer")}><Icon name="activity" size={18} /> FlyBrain 시뮬레이션</button>
             <button type="button" onClick={() => {
               setRailOpen(false);
               settingsRef.current?.showModal();
