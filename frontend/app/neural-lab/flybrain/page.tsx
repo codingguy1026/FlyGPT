@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import styles from "./page.module.css";
+import FlyBrainViewer from "./FlyBrainViewer";
 
 export const metadata: Metadata = {
   title: "FlyBrain | 파피티 Neural Lab",
@@ -40,23 +41,8 @@ export default function FlyBrainLab() {
         <p className={styles.note}>이 시뮬레이션의 발화는 파피티 채팅 라우터의 활성값과 별개입니다. 실제 생물의 실시간 측정값도 아닙니다.</p>
       </section>
       <section className={styles.viewer} aria-label="FlyBrain 시뮬레이션">
-        <div className={styles.viewerBar}>
-          <span><i /> {url ? "VIEWER CONFIGURED" : "VIEWER NOT CONFIGURED"}</span>
-          {url && <a href={url} target="_blank" rel="noopener noreferrer">독립 창에서 열기 ↗</a>}
-        </div>
         {url ? (
-          <>
-            <iframe
-              className={styles.frame}
-              src={url}
-              title="FlyBrain 독립 신경 발화 시뮬레이션"
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              sandbox="allow-scripts allow-same-origin"
-              allow="fullscreen"
-            />
-            <p className={styles.help}>화면이 표시되지 않으면 독립 창에서 열고 시뮬레이션 서버가 실행 중인지 확인하세요. 위 상태는 URL 설정 여부만 표시합니다.</p>
-          </>
+          <FlyBrainViewer url={url} />
         ) : (
           <div className={styles.empty}>
             <h2>시뮬레이션 서버 연결 필요</h2>
