@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from papiti_lm.corpus import DigitSubwordTokenizer, UNK, _merge_pair
-from papiti_lm.grammar_curriculum import curriculum, eligible_pairs
+from papiti_lm.grammar_curriculum import Pair, eligible_pairs
 from papiti_lm.completion_curriculum import diagnostics, NEW_PREFIXES
 from scripts.train_papiti_foundation import (
     PROMPTS, examples, key, digest, load_split, train_tokenizer, atomic_state,
@@ -204,13 +204,14 @@ def compare(a):
     old_seen=old_keys|{key(p.good) for p in old_grammar}
     dev=[]
     seen=expanded_keys|old_seen
-    for p in (*old_dev,*diagnostics()):
+    for bank, pairs in (("old",old_dev),("new",list(diagnostics()))):
+      for p in pairs:
         k={key(p.good),key(p.bad)}
         if len(k)!=2 or k&seen:
             continue
         if any(UNK in t.encode(s) for _,_,t in models for s in (p.good,p.bad)):
             continue
-        dev.append(p)
+        dev.append(Pair(p.lang,bank+"/"+p.family,p.good,p.bad))
         seen.update(k)
     # Common-known evaluation avoids giving an UNK-heavy tokenizer artificial credit.
     common={s:[r for r in rows[s] if all(UNK not in t.encode(r["text"])
