@@ -27,6 +27,7 @@ from scripts.train_papiti_v077 import (
 )
 
 from scripts.train_papiti_v079 import START, MODES, prepare as base_prepare
+from scripts.audit_papiti_v0791 import pair_details
 
 OUT = Path("artifacts/papiti_v0792_articles")
 VERSION = "v0.7.9.2-article-repeat"
@@ -407,6 +408,7 @@ def compare(a,p):
     for name,model in models:
         records=[]
         summary={}
+        model_known = known | {key(r["text"]) for r in info["curricula"].get(name, [])}
         for lang in PROMPTS:
             for temp,seed in ((0.,42),(.8,2026)):
                 group=[]
@@ -415,7 +417,7 @@ def compare(a,p):
                         continue
                     r=trace(model,tok,PROMPTS[lang],prefix,temp,seed)
                     r.update(lang=lang,prefix=prefix,temperature=temp,seed=seed,
-                             exact_training_match=key(r["output"]) in known)
+                             exact_training_match=key(r["output"]) in model_known)
                     group.append(r)
                 opp=sum(max(0,r["new_token_count"]-2) for r in group)
                 repeats=sum(r["repeated_trigrams"] for r in group)
@@ -426,10 +428,23 @@ def compare(a,p):
                     "loop_cases":sum(bool(list(loop_hits(r["generated_token_ids"]))) for r in group),
                     "exact_training_matches":sum(r["exact_training_match"] for r in group)}
                 records.extend(group)
+        pairs = pair_details(model,tok,dev)
+        article_scores = {art: {"n":0,"mean_wins":0,"sum_wins":0} for art in ("a","an")}
+        for pair in pairs:
+            if not pair["family"].endswith("article"):
+                continue
+            good, bad = article_hits(pair["good"]), article_hits(pair["bad"])
+            if len(good) != 1 or len(bad) != 1 or good[0][0] == bad[0][0]:
+                continue
+            group = article_scores[good[0][0]]
+            group["n"] += 1
+            group["mean_wins"] += int(pair["mean_win"])
+            group["sum_wins"] += int(pair["sum_win"])
         result={"model":name,**metrics(model,tok,groups,dev),"generation":summary,
+                "article_by_correct_form":article_scores,
                 "validation_rollouts":{l:rollout_audit(model,tok,samples[l],24) for l in PROMPTS}}
         print(json.dumps(result,ensure_ascii=False),flush=True)
-        results.append(dict(result,records=records))
+        results.append(dict(result,records=records,grammar_pair_details=pairs))
         review.extend((name,i,r) for i,r in enumerate(records))
     write_json(a.output_dir/("compare_epoch_%02d.json"%a.epoch),
                {"results":results,"signature":common,"sealed_test_read":False,
