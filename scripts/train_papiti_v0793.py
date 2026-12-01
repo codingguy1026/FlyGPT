@@ -79,7 +79,7 @@ FRESH = {
 EN_FINITE = re.compile(r"\b(?:am|is|are|was|were|has|have|had|does|do|did|can|could|will|would|should|must|went|came|saw|made|took|gave|got|found|knew|thought|left|felt|bought|brought|kept|stood|sat|ran|ate|drank|wrote|read|said|told|began|met|heard|slept|spoke|became|[a-z]{3,}ed)\b", re.I)
 EN_CONNECT = re.compile(r"\b(?:because|although|when|while|after|before|if|since|until|so that)\b", re.I)
 KO_END = re.compile(r"(?:했다|한다|있다|없다|된다|이었다|였다|었다|았다|겠다|였다|이다|습니다|어요|아요|해요|세요|네요|군요|구나|했다|었다|았다|는다|ㄴ다|다|죠|지요)[.!?]$")
-KO_CONNECT = re.compile(r"(?:해서|어서|아서|지만|면서|다가|더니|으니까|니까|으면|면|자마자|고 나서|기 전에|은 뒤|는 동안)(?:\s|,)")
+KO_CONNECT = re.compile(r"(?:해서|어서|아서|워서|여서|와서|라서|지만|면서|다가|더니|으니까|니까|으면|면|자마자|고 나서|기 전에|은 뒤|는 동안)(?:\s|,)")
 EN_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 
 def words(lang, text):
