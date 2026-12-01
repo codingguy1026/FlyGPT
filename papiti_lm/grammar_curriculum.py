@@ -97,11 +97,13 @@ def curriculum(split):
         good = particle(noun, "은", "는")
         bad = "는" if good == "은" else "은"
         yield Pair("ko", "topic_particle", f"{noun}{good} {pred}.", f"{noun}{bad} {pred}.")
-    for subj, place, verb in product(subjects_ko,
-            ["학교", "집", "공원", "도서관"] if train else ["병원", "가게"],
-            ["갔다", "간다", "가고 싶다"] if train else ["가야 한다", "갈 것이다"]):
-        yield Pair("ko", "destination", f"{subj} {place}에 {verb}.",
-                   f"{subj} {place}을 {verb}.")
+    # Desire construction: a verb stem + -고 싶다, not -고 싶는다.
+    for subj, phrase in product(subjects_ko,
+            ["학교에 가고", "책을 읽고", "음악을 듣고", "친구를 만나고",
+             "물을 마시고", "영화를 보고"] if train
+            else ["사진을 찍고", "신문을 읽고", "공을 던지고"]):
+        yield Pair("ko", "desire", f"{subj} {phrase} 싶다.",
+                   f"{subj} {phrase} 싶는다.")
 
 
 def eligible_pairs(tok, split, excluded=()):
