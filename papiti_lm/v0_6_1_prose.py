@@ -15,7 +15,7 @@ HELD_OUT_PROSE = "prose-combination"
 
 
 def prose_packet(packet: str, wording: int, continuation: int) -> str:
-    return f"{packet}\nProse {wording}/{continuation}"
+    return f"{packet}\nOpening style: {wording}\nFollow-up style: {continuation}"
 
 
 # These continuations are supervised text, used only when creating the corpus.
@@ -72,7 +72,9 @@ def _packet_details(packet: str) -> tuple[str, str]:
     return data["act"], data["lang"]
 
 
-def create_prose_corpus(seed: int = 42) -> SpeechCorpus:
+def create_prose_corpus(seed: int = 42, repeats: int = 6) -> SpeechCorpus:
+    if not 1 <= repeats <= 6:
+        raise ValueError("repeats must be between 1 and 6")
     from hybrid_speech import reply_key
     from semantic_planner import trusted_fact_fallback
 
@@ -112,7 +114,7 @@ def create_prose_corpus(seed: int = 42) -> SpeechCorpus:
                 elif offset == 2:
                     result.test.append(row)
                 else:
-                    result.train.extend([row] * 6)
+                    result.train.extend([row] * repeats)
     random.Random(seed).shuffle(result.train)
     # Alternate punctuation and spacing can make two slots realize the same
     # wording. Keep those duplicates out of the evaluation splits.
@@ -134,7 +136,7 @@ def prose_fingerprints(corpus: SpeechCorpus) -> dict[str, Any]:
 
     by_plan: dict[str, tuple[set[str], set[str]]] = defaultdict(lambda: (set(), set()))
     for row in corpus.train:
-        packet, _ = row.user.rsplit("\n", 1)
+        packet = row.user.split("\nOpening style: ", 1)[0]
         first, second = row.assistant.split("\n", 1)
         first_keys, second_keys = by_plan[packet]
         first_keys.add(reply_key(first))
@@ -147,7 +149,8 @@ def prose_fingerprints(corpus: SpeechCorpus) -> dict[str, Any]:
 
 def decode_novel_prose(
     plan: dict[str, Any], decode: Callable[[str, float, str], str],
-    fingerprints: dict[str, Any], previous_keys: tuple[str, ...], *, fact_plan: bool = False,
+    fingerprints: dict[str, Any], previous_keys: tuple[str, ...], *,
+    fact_plan: bool = False, style_count: int = 4,
 ) -> str:
     from hybrid_speech import check_candidate, reply_key
 
@@ -157,7 +160,13 @@ def decode_novel_prose(
         return ""
     first_keys, second_keys = map(set, parts)
     blocked = (*fingerprints["replies"], *previous_keys)
-    combinations = [(wording, continuation) for wording in STYLES for continuation in STYLES]
+    if not 1 <= style_count <= 6:
+        raise ValueError("invalid style count")
+    styles = range(style_count)
+    # New transfer styles (4, 5) were taught only in pairs; do not request
+    # untrained cross-family combinations during an inquiry experiment.
+    combinations = [(wording, continuation) for wording in styles for continuation in styles
+                    if style_count == 4 or (wording < 4) == (continuation < 4)]
     random.shuffle(combinations)
     attempts = [(*pair, 0.0 if index % 2 == 0 else 0.65)
                 for index, pair in enumerate(combinations)]

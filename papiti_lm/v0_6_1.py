@@ -30,11 +30,22 @@ def _train(args):
     torch.set_num_threads(min(4, torch.get_num_threads()))
     torch.manual_seed(args.seed)
     random.seed(args.seed)
-    corpus = create_prose_corpus(args.seed) if args.shared_prose else create_corpus(
+    corpus = create_prose_corpus(args.seed, repeats=args.prose_repeats) if args.shared_prose else create_corpus(
         args.seed, diverse_social=args.diverse_social,
         everyday_dialogue=args.everyday_dialogue, phrasing_cues=args.diverse_social,
         compositional_greetings=args.compositional_greetings,
     )
+    if args.language_curriculum and not (args.shared_prose and args.inquiry_curriculum):
+        raise ValueError("--language-curriculum requires --shared-prose --inquiry-curriculum")
+    if args.composition_curriculum and not (args.shared_prose and args.inquiry_curriculum):
+        raise ValueError("--composition-curriculum requires --shared-prose --inquiry-curriculum")
+    if args.composition_curriculum and args.language_curriculum:
+        raise ValueError("choose only one of the two language curricula")
+    if args.inquiry_curriculum:
+        if not args.shared_prose:
+            raise ValueError("--inquiry-curriculum requires --shared-prose")
+        from papiti_lm.inquiry_curriculum import add_inquiry_training
+        corpus = add_inquiry_training(corpus)
     fingerprints = greeting_fingerprints(corpus) if args.compositional_greetings else {}
     prose_keys = prose_fingerprints(corpus) if args.shared_prose else {}
     tokenizer = DigitSubwordTokenizer.from_examples(corpus.train, max_merges=256)
@@ -45,6 +56,17 @@ def _train(args):
     model = PapitiTransformer(config)
     training = [tokenizer.sequence(row, config.context) for row in corpus.train]
     validation = [tokenizer.sequence(row, config.context) for row in corpus.valid]
+    if args.composition_curriculum:
+        from papiti_lm.compositional_curriculum import clause_training_sequences
+        from papiti_lm.language_curriculum import foundation_epoch_count
+        foundation = clause_training_sequences(corpus, tokenizer, config.context)
+        opening_epochs = foundation_epoch_count(args.epochs)
+    elif args.language_curriculum:
+        from papiti_lm.language_curriculum import foundation_epoch_count, foundation_sequences
+        foundation = foundation_sequences(corpus, tokenizer, config.context)
+        opening_epochs = foundation_epoch_count(args.epochs)
+    else:
+        foundation, opening_epochs = (), 0
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.01)
     print(
         f"v0.6.1 model-only speech | random init | "
@@ -56,15 +78,29 @@ def _train(args):
     best = float("inf")
     stale = 0
     for epoch in range(1, args.epochs + 1):
-        loader = DataLoader(training, batch_size=args.batch_size, shuffle=True,
+        if args.composition_curriculum:
+            stage = "factorized_clauses" if epoch <= opening_epochs else "full_prose_with_clause_rehearsal"
+            # Rehearse different auxiliary clauses every epoch without making
+            # masked lessons dominate the regular complete-response objective.
+            examples = (foundation if epoch <= opening_epochs
+                        else training + foundation[(epoch - opening_epochs - 1) % 3::3])
+        else:
+            stage = "opening_foundations" if epoch <= opening_epochs else "full_response_transfer"
+            examples = foundation if epoch <= opening_epochs else training
+        loader = DataLoader(examples, batch_size=args.batch_size, shuffle=True,
                             collate_fn=_collate,
                             generator=torch.Generator().manual_seed(args.seed + epoch))
         model.train()
+        train_loss_sum = 0.0
+        train_token_count = 0
         for inputs, targets in loader:
             optimizer.zero_grad(set_to_none=True)
             loss = model.loss(inputs, targets)
             if not torch.isfinite(loss):
                 raise RuntimeError("non-finite training loss")
+            valid_tokens = int((targets != -100).sum().item())
+            train_loss_sum += float(loss.detach()) * valid_tokens
+            train_token_count += valid_tokens
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
@@ -72,7 +108,10 @@ def _train(args):
             model, validation, args.batch_size,
             sum(len(row.assistant) + 1 for row in corpus.valid),
         )
-        print(json.dumps({"epoch": epoch, "validation": score}, ensure_ascii=False), flush=True)
+        print(json.dumps({"epoch": epoch,
+                          **({"curriculum_stage": stage} if (args.language_curriculum or args.composition_curriculum) else {}),
+                          "train_nll": round(train_loss_sum / max(1, train_token_count), 5),
+                          "validation": score}, ensure_ascii=False), flush=True)
         if score["char_nll"] < best:
             best = score["char_nll"]
             stale = 0
@@ -85,6 +124,11 @@ def _train(args):
                 "compositional_greetings": args.compositional_greetings,
                 "greeting_fingerprints": fingerprints,
                 "shared_prose": args.shared_prose,
+                "prose_repeats": args.prose_repeats,
+                "inquiry_curriculum": args.inquiry_curriculum,
+                "language_curriculum": args.language_curriculum,
+                "composition_curriculum": args.composition_curriculum,
+                "foundation_epochs": opening_epochs,
                 "prose_fingerprints": prose_keys,
                 "everyday_dialogue": args.everyday_dialogue,
                 "seed": args.seed, "epoch": epoch,
@@ -128,7 +172,7 @@ def _eval(args):
     model, tokenizer, metadata = load_checkpoint(args.checkpoint)
     if metadata.get("version") != "v0.6.1":
         raise ValueError("v0.6.1 checkpoint required")
-    corpus = create_prose_corpus(int(metadata["seed"])) if metadata.get("shared_prose") else create_corpus(
+    corpus = create_prose_corpus(int(metadata["seed"]), repeats=int(metadata.get("prose_repeats", 6))) if metadata.get("shared_prose") else create_corpus(
         int(metadata["seed"]),
         diverse_social=metadata.get("diverse_social_targets") is True,
         mirror_greetings=metadata.get("mirror_greetings") is True,
@@ -136,6 +180,9 @@ def _eval(args):
         phrasing_cues=metadata.get("phrasing_cues") is True,
         compositional_greetings=metadata.get("compositional_greetings") is True,
     )
+    if metadata.get("inquiry_curriculum"):
+        from papiti_lm.inquiry_curriculum import add_inquiry_training
+        corpus = add_inquiry_training(corpus)
     test_sequences = [
         greeting_sequence(tokenizer, row.user, row.assistant) if row.group == "mirror-greeting"
         else tokenizer.sequence(row, model.config.context)
@@ -278,6 +325,7 @@ def _infer_answer(plan, checkpoint, *, base_checkpoint=None, alternate_checkpoin
         return decode_novel_prose(
             plan, decode, metadata["prose_fingerprints"], avoid_reply_keys[:REPLY_HISTORY_LIMIT],
             fact_plan=fact_plan,
+            style_count=6 if metadata.get("inquiry_curriculum") else 4,
         )
     max_new_tokens = 96 if max_new_tokens is None else max_new_tokens
     if act in EVERYDAY_SPEECH_ACTS and metadata.get("everyday_dialogue") is not True:
@@ -377,6 +425,14 @@ def main(argv=None):
     curriculum = train.add_mutually_exclusive_group()
     curriculum.add_argument("--compositional-greetings", action="store_true")
     curriculum.add_argument("--shared-prose", action="store_true")
+    train.add_argument("--inquiry-curriculum", action="store_true",
+                       help="opt-in authored transfer examples; frozen legacy validation/test")
+    train.add_argument("--language-curriculum", action="store_true",
+                       help="v0.6.3: opening-clause foundations followed by complete response training")
+    train.add_argument("--composition-curriculum", action="store_true",
+                       help="v0.6.4: style-independent opening/follow-up lessons with full prose rehearsal")
+    train.add_argument("--prose-repeats", type=int, default=6,
+                       help="training copies per prose combination (1..6; 6 preserves baseline)")
     train.add_argument("--epochs", type=int, default=12)
     train.add_argument("--patience", type=int, default=5)
     train.add_argument("--batch-size", type=int, default=16)

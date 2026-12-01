@@ -17,6 +17,78 @@ papiti-lm-train-v0.6.1-greetings:
 papiti-lm-train-v0.6.1-prose:
 	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --shared-prose --context 448 --batch-size 24 --epochs 20 --checkpoint artifacts/papiti_language_v0_6_1_prose.pt
 
+# Factorized conditioning is an isolated experiment; it does not replace the current checkpoint.
+.PHONY: papiti-lm-train-v0.6.1-prose-factorized
+papiti-lm-train-v0.6.1-prose-factorized:
+	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --shared-prose --context 448 --batch-size 24 --epochs 20 --checkpoint artifacts/papiti_language_v0_6_1_prose_factorized.pt
+
+# v0.6.2 experiment: fewer repeated training rows, same held-out combinations.
+.PHONY: papiti-lm-train-v0.6.2-repeat2
+papiti-lm-train-v0.6.2-repeat2:
+	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --shared-prose --prose-repeats 2 --context 448 --batch-size 24 --epochs 30 --patience 6 --checkpoint artifacts/papiti_language_v0_6_2_repeat2.pt
+
+# Inquiry-inspired language curriculum: opt-in authored expression transfer.
+# Keep the production speech checkpoint and the 94 frozen combination tests intact.
+.PHONY: papiti-lm-train-v0.6.2-inquiry
+papiti-lm-train-v0.6.2-inquiry:
+	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --shared-prose --inquiry-curriculum --prose-repeats 2 --context 448 --batch-size 24 --epochs 30 --patience 6 --checkpoint artifacts/papiti_language_v0_6_2_inquiry.pt
+
+# v0.6.3 experiment: foundation -> full prose; 94 historical tests unchanged.
+.PHONY: papiti-lm-train-v0.6.3-language papiti-lm-transfer-v0.6.3
+papiti-lm-train-v0.6.3-language:
+	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --shared-prose --inquiry-curriculum --language-curriculum --prose-repeats 2 --context 448 --batch-size 24 --epochs 30 --patience 6 --checkpoint artifacts/papiti_language_v0_6_3_curriculum.pt
+
+papiti-lm-transfer-v0.6.3:
+	@$(PAPITI_PYTHON) -m scripts.eval_papiti_transfer --checkpoint artifacts/papiti_language_v0_6_3_curriculum.pt --report artifacts/papiti_v0_6_3_transfer_eval.json
+
+# v0.6.7: random-init comparison of interleaved factorized clauses against
+# an equal-batch full-response replay control, using only train-side texts.
+# v0.6.6 checkpoints / runtime are not modified.
+.PHONY: papiti-lm-train-v0.6.7-interleaved papiti-lm-train-v0.6.7-control papiti-lm-eval-v0.6.7-blind
+papiti-lm-train-v0.6.7-interleaved:
+	@$(PAPITI_PYTHON) -m scripts.train_papiti_interleaved --checkpoint artifacts/papiti_language_v0_6_7_interleaved.pt
+
+papiti-lm-train-v0.6.7-control:
+	@$(PAPITI_PYTHON) -m scripts.train_papiti_interleaved --control --checkpoint artifacts/papiti_language_v0_6_7_full_control.pt
+
+# Run once after both arms finish; never train on these held-out combinations.
+papiti-lm-eval-v0.6.7-blind:
+	@$(PAPITI_PYTHON) -m scripts.eval_papiti_interleaved
+
+# v0.6.5: IB-inspired inquiry -> transfer action -> training-side reflection.
+# Separate opt-in experiment; the production speaker and frozen tests are not touched.
+.PHONY: papiti-lm-train-v0.6.5-ib papiti-lm-train-v0.6.5-ib-control papiti-lm-transfer-v0.6.5-ib papiti-lm-transfer-v0.6.5-ib-control
+papiti-lm-train-v0.6.5-ib:
+	@$(PAPITI_PYTHON) -m scripts.train_papiti_ib --checkpoint artifacts/papiti_language_v0_6_5_ib.pt
+
+papiti-lm-train-v0.6.5-ib-control:
+	@$(PAPITI_PYTHON) -m scripts.train_papiti_ib --control --checkpoint artifacts/papiti_language_v0_6_5_ib_control.pt
+
+papiti-lm-transfer-v0.6.5-ib:
+	@$(PAPITI_PYTHON) -m scripts.eval_papiti_transfer --checkpoint artifacts/papiti_language_v0_6_5_ib.pt --report artifacts/papiti_v0_6_5_ib_transfer_eval.json
+
+papiti-lm-transfer-v0.6.5-ib-control:
+	@$(PAPITI_PYTHON) -m scripts.eval_papiti_transfer --checkpoint artifacts/papiti_language_v0_6_5_ib_control.pt --report artifacts/papiti_v0_6_5_ib_control_transfer_eval.json
+
+# v0.6.4: factorized clauses + joint prose, no direct supervision on the
+# frozen 36 cross-family transfer probes. Production checkpoints are unchanged.
+.PHONY: papiti-lm-train-v0.6.4-composition papiti-lm-train-v0.6.4-control papiti-lm-transfer-v0.6.4 papiti-lm-review-v0.6.4 papiti-lm-review-score-v0.6.4
+papiti-lm-train-v0.6.4-composition:
+	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --shared-prose --inquiry-curriculum --composition-curriculum --prose-repeats 2 --context 448 --batch-size 24 --epochs 36 --patience 7 --d-model 128 --layers 3 --learning-rate 0.0007 --checkpoint artifacts/papiti_language_v0_6_4_composition.pt
+
+# Identical original v0.6.3 capacity/budget to isolate the curriculum effect.
+papiti-lm-train-v0.6.4-control:
+	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --shared-prose --inquiry-curriculum --composition-curriculum --prose-repeats 2 --context 448 --batch-size 24 --epochs 30 --patience 6 --checkpoint artifacts/papiti_language_v0_6_4_control.pt
+
+papiti-lm-transfer-v0.6.4:
+	@$(PAPITI_PYTHON) -m scripts.eval_papiti_transfer --checkpoint artifacts/papiti_language_v0_6_4_composition.pt --report artifacts/papiti_v0_6_4_transfer_eval.json
+
+papiti-lm-review-v0.6.4:
+	@$(PAPITI_PYTHON) -m scripts.review_prose_quality export artifacts/papiti_v0_6_4_transfer_eval.json artifacts/papiti_v0_6_4_transfer_review.csv
+
+papiti-lm-review-score-v0.6.4:
+	@$(PAPITI_PYTHON) -m scripts.review_prose_quality score artifacts/papiti_v0_6_4_transfer_review.csv --v064-goals
+
 papiti-lm-train-v0.6.1-dialogue:
 	@$(PAPITI_PYTHON) -m papiti_lm.v0_6_1 train --diverse-social --everyday-dialogue --epochs 24 --patience 8 --checkpoint artifacts/papiti_language_v0_6_1_dialogue.pt
 
