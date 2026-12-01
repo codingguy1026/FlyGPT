@@ -202,6 +202,14 @@ def compare(args):
         metrics = baseline if name == "reference" else evaluate(m,t,valid,dev)
         print(json.dumps({"model": name, **metrics}, ensure_ascii=False), flush=True)
         gen, _ = examine(args.data_dir, path, name)
+        added_keys = {key(p.good) for p in grammar}
+        for row in gen["records"]:
+            row["matches_grammar_training_text"] = key(row["output"]) in added_keys
+            row["copied_any_training_sentence"] = (row["copied_training_sentence"] or
+                (name == "grammar" and row["matches_grammar_training_text"]))
+        print(json.dumps({"model": name, "exact_training_copies_including_grammar":
+                          sum(r["copied_any_training_sentence"] for r in gen["records"])},
+                         ensure_ascii=False), flush=True)
         results.append({"model":name, "metrics":metrics, "generation":gen})
     args.output_dir.mkdir(parents=True, exist_ok=True)
     report = args.output_dir / ("baseline.json" if args.mode == "baseline" else
