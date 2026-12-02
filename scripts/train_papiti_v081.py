@@ -280,7 +280,10 @@ def train(a,p):
                 "steps":len(order)}
         checkpoint=out/f"epoch_{epoch:02d}.pt"
         if checkpoint.exists():
-            _,_,md=load_checkpoint(checkpoint)
+            # Loading constructs a model and consumes CPU RNG; isolate it
+            # so replaying an interrupted epoch finalization is deterministic.
+            with torch.random.fork_rng(devices=[]):
+                _,_,md=load_checkpoint(checkpoint)
             if md.get("signature")!=sig or md.get("epoch")!=epoch:
                 raise ValueError("refusing to replace unrelated checkpoint")
         save_checkpoint(checkpoint,model,tok,dict(meta,version=VERSION,arm=a.arm,epoch=epoch,signature=sig))
