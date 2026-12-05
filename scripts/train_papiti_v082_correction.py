@@ -197,6 +197,8 @@ def mine_errors(a,p):
     held.update(key(t) for l in PROMPTS for t in (*prior.PREFIXES[l],*prior.NEW_PREFIXES[l],*prior.FRESH[l]))
     held.update(key(t) for q in (*dev,*new_dev,*prior.DEV) for t in (q.good,q.bad))
     held.update(key(r["text"]) for r in verbinfo["holdout"])
+    held.update(key(c+" "+t) for table in ("previous_dev","fresh_dev","ground_dev")
+                for q in info[table] for c in q["contexts"] for t in q["targets"])
     negatives=[]
     review=[]
     seen=set()
@@ -216,6 +218,10 @@ def mine_errors(a,p):
                 alt=tok.encode(q["targets"][1-j])
                 rec=trace(source,tok,PROMPTS[l],prefix,0.,82401,max_tokens=MINING_LIMIT)
                 ids=rec["generated_token_ids"]
+                generated=tok.decode(ids)
+                if ids and ({key(generated),key(c+" "+generated)} & held):
+                    counts[l+"/held_output_excluded"]+=1
+                    continue
                 if ids==g and rec["eos"]:
                     counts[l+"/exact_gold"]+=1
                     continue
