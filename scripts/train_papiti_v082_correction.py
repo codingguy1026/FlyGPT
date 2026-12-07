@@ -451,7 +451,10 @@ def train(a,p):
     from papiti_lm.cli import _collate
     from papiti_lm.model import save_checkpoint,load_checkpoint
     model,teacher,tok,meta,groups,dev,new_dev,known,rows,seq,ranks,sig,info,verbinfo=p
+    entropy_weight = getattr(a, "entropy_weight", None)
     sig=dict(sig,arm=a.arm)
+    if entropy_weight is not None:
+        sig=dict(sig, entropy_weight=entropy_weight)
     out=a.output_dir/a.arm
     out.mkdir(parents=True,exist_ok=True)
     latest=out/"latest.pt"
@@ -480,8 +483,19 @@ def train(a,p):
             step=pos+1
             x,y=_collate([noisy[i] for i in order[pos]])
             opt.zero_grad(set_to_none=True)
-            ce=model.loss(x,y)
-            loss=ce
+            if entropy_weight is not None and entropy_weight > 0:
+                import torch.nn.functional as F
+                from papiti_lm.math_loss import entropy_loss
+                logits = model(x)
+                ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]),
+                                     y.reshape(-1), ignore_index=-100)
+                ent = entropy_loss(logits, y.ne(-100))
+                loss = ce + entropy_weight * ent
+                totals["entropy_sum"] = totals.get("entropy_sum", 0.) - float(ent.detach())
+                totals["entropy_steps"] = totals.get("entropy_steps", 0) + 1
+            else:
+                ce=model.loss(x,y)
+                loss=ce
             if step%AUX_INTERVAL==0:
                 arng=random.Random(813000+epoch*100000+step)
                 replay_ids=arng.sample(range(info["replay_count"]),AUX_BATCH)
@@ -536,6 +550,10 @@ def train(a,p):
                 "ul_mean":totals["ul_sum"]/max(1,totals["ul_steps"]),
                 "review_mean":totals["review_sum"]/max(1,totals["review_steps"]),
                 "ul_steps":totals["ul_steps"],"review_steps":totals["review_steps"],"steps":len(order)}
+        if entropy_weight is not None:
+            result["entropy_weight"] = entropy_weight
+            result["predictive_entropy_mean"] = (totals["entropy_sum"]/totals["entropy_steps"]
+                if totals.get("entropy_steps") else None)
         checkpoint=out/f"epoch_{epoch:02d}.pt"
         if checkpoint.exists():
             # Loading constructs a model and consumes CPU RNG; isolate it
